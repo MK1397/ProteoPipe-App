@@ -45,15 +45,13 @@ export function ProteinStudio() {
 
   const applyStyle = () => {
     const molViewer = viewerRef.current;
-    if (!molViewer) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const $3Dmol = window.$3Dmol;
+    if (!molViewer || !$3Dmol) return;
     molViewer.setStyle({}, {});
     if (styleRef.current === "cartoon") {
       molViewer.setStyle({}, { cartoon: { color: "#FFB085" } });
     } else if (styleRef.current === "surface") {
       molViewer.setStyle({}, { cartoon: { color: "#FF7B54" } });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       molViewer.addSurface($3Dmol.SurfaceType.VDW, { opacity: 0.7, color: "#FFB085" });
     } else if (styleRef.current === "sphere") {
       molViewer.setStyle({}, { sphere: { color: "#FFB085", scale: 0.8 } });

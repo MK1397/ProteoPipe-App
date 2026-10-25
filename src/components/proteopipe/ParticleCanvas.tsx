@@ -35,8 +35,7 @@ export function ParticleCanvas() {
       ctx.fillStyle = "rgba(255, 176, 133, 0.4)";
       ctx.strokeStyle = "rgba(255, 176, 133, 0.06)";
 
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
+      for (const p of particles) {
         p.x += p.vx;
         p.y += p.vy;
         if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
@@ -46,8 +45,8 @@ export function ParticleCanvas() {
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
 
-        for (let j = i + 1; j < particles.length; j++) {
-          const p2 = particles[j];
+        for (const p2 of particles) {
+          if (p2 === p) continue;
           const dist = Math.hypot(p.x - p2.x, p.y - p2.y);
           if (dist < 130) {
             ctx.beginPath();
