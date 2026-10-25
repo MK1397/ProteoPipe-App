@@ -25,6 +25,11 @@ export const candidates: Candidate[] = [
   { gene: "SH3PXD2B", uniprot: "A1X283", count: 2, log2fc: 4.06, fdr: "5.40e-06", ev: "True", score: 9, desc: "SH3 and PX domain-containing protein 2B; adapter protein involved in podosome formation.", decision: "Invasion & metastasis marker" },
 ];
 
+const defaultCandidate = candidates[0]!;
+
+export const findCandidate = (uniprot: string) =>
+  candidates.find((c) => c.uniprot === uniprot) ?? defaultCandidate;
+
 // Minimal helical PDB fallback so the 3D viewer always renders,
 // even when AlphaFold is unreachable or blocks CORS.
 export const fallbackPdbData = `ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00 20.00           N

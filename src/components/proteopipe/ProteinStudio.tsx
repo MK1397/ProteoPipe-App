@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { candidates, fallbackPdbData, alphaFoldPdbUrl } from "@/lib/proteopipe/data";
+import { candidates, findCandidate, fallbackPdbData, alphaFoldPdbUrl } from "@/lib/proteopipe/data";
 
 // 3Dmol.js is loaded at runtime from CDN (browser-only, WebGL).
 declare global {
