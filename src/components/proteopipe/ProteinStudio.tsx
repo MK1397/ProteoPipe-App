@@ -30,7 +30,7 @@ const STYLE_OPTIONS = [
 ];
 
 export function ProteinStudio() {
-  const [uniprotId, setUniprotId] = useState(candidates[0].uniprot);
+  const [uniprotId, setUniprotId] = useState(findCandidate("").uniprot);
   const [style, setStyle] = useState("cartoon");
   const [spin, setSpin] = useState(true);
   const [status, setStatus] = useState<"loading" | "ready" | "fallback">("loading");
@@ -93,7 +93,7 @@ export function ProteinStudio() {
   }, []);
 
   const loadProtein = async (targetId: string) => {
-    const match = candidates.find((c) => c.uniprot === targetId) ?? candidates[0];
+    const match = findCandidate(targetId);
     setUniprotId(match.uniprot);
     setStatus("loading");
 
@@ -122,7 +122,7 @@ export function ProteinStudio() {
     if (viewerRef.current) viewerRef.current.spin(next ? "y" : false, 0.8);
   };
 
-  const match = candidates.find((c) => c.uniprot === uniprotId) ?? candidates[0];
+  const match = findCandidate(uniprotId);
 
   return (
     <div className="glass-card space-y-4 rounded-3xl p-6">
