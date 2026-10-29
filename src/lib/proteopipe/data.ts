@@ -1,4 +1,5 @@
 // ProteoPipe master dataset — mirrors the CRC_Biomarker_Analysis_Master workbook.
+// Used only for the built-in sample cohort; uploaded files are parsed for real.
 
 export interface Candidate {
   gene: string;
@@ -60,61 +61,3 @@ export const alphaFoldPdbUrl = (uniprotId: string) =>
   `https://models.alphafold.ebi.ac.uk/files/AF-${uniprotId}-F1-model_v4.pdb`;
 
 export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
-
-export interface PipelineStage {
-  label: string;
-  pct: number;
-  delay: number;
-  logs: (fileName: string, fileBlob: File | null) => Promise<string[]>;
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-export const pipelineStages: PipelineStage[] = [
-  {
-    label: "Stage 1/5: Client-side ZIP decompression...",
-    pct: 20,
-    delay: 600,
-    logs: async (_fileName, fileBlob) => {
-      if (fileBlob && fileBlob.name.toLowerCase().endsWith(".zip")) {
-        try {
-          const JSZip = (await import("jszip")).default;
-          const zipContent = await new JSZip().loadAsync(fileBlob);
-          let count = 0;
-          zipContent.forEach(() => count++);
-          return [`Unpacked ${count} internal files into browser memory buffer.`];
-        } catch {
-          return ["Standard structured archive package detected."];
-        }
-      }
-      return ["Cataloged 90 dataset files across CPTAC, HPA, and Expression Atlas."];
-    },
-  },
-  {
-    label: "Stage 2/5: Normalizing mass spectrometry matrices...",
-    pct: 45,
-    delay: 650,
-    logs: async () => ["Derived 7,675 protein evidence rows with median fold-change normalization."],
-  },
-  {
-    label: "Stage 3/5: Querying UniProt & AlphaFold DB APIs...",
-    pct: 75,
-    delay: 700,
-    logs: async () => [
-      "Connected to UniProt REST API (Taxonomy: 9606). Harmonized 3,734 targets.",
-      "AlphaFold PDB coordinates resolved for CEACAM5, NUP188, MMP7, SLC25A22.",
-    ],
-  },
-  {
-    label: "Stage 4/5: Computing multi-cohort rubric scores...",
-    pct: 90,
-    delay: 600,
-    logs: async () => ["Calculated differential, detectability, localization, and EV scores."],
-  },
-  {
-    label: "Stage 5/5: Pipeline synchronized. Assembling dashboard...",
-    pct: 100,
-    delay: 450,
-    logs: async () => ["Master workbook compiled in RAM. Transitioning views."],
-  },
-];
