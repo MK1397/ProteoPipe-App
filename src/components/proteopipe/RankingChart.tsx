@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   Chart,
   BarController,
@@ -8,26 +8,35 @@ import {
   Tooltip,
   type ChartConfiguration,
 } from "chart.js";
-import { candidates } from "@/lib/proteopipe/data";
+import type { EvidenceRow } from "@/lib/proteopipe/ingest";
 
 Chart.register(BarController, BarElement, LinearScale, CategoryScale, Tooltip);
 
-export function RankingChart() {
+export function RankingChart({ rows }: { rows: EvidenceRow[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const top10 = useMemo(
+    () =>
+      rows
+        .filter((r) => r.score !== null)
+        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.fdr ?? 1) - (b.fdr ?? 1))
+        .slice(0, 10),
+    [rows],
+  );
 
   useEffect(() => {
     const node = canvasRef.current;
-    if (!node) return;
+    if (!node || top10.length === 0) return;
 
     const config: ChartConfiguration<"bar"> = {
       type: "bar",
       data: {
-        labels: candidates.map((c) => c.gene),
+        labels: top10.map((r) => r.gene || r.uniprot || "Unnamed"),
         datasets: [
           {
             label: "Evidence Subtotal",
-            data: candidates.map((c) => c.score),
-            backgroundColor: candidates.map((_, i) =>
+            data: top10.map((r) => r.score as number),
+            backgroundColor: top10.map((_, i) =>
               i === 0 ? "#FFB085" : "rgba(255, 176, 133, 0.75)",
             ),
             borderRadius: 6,
@@ -56,7 +65,15 @@ export function RankingChart() {
 
     const chart = new Chart(node, config);
     return () => chart.destroy();
-  }, []);
+  }, [top10]);
+
+  if (top10.length === 0) {
+    return (
+      <div className="flex h-80 items-center justify-center rounded-xl border border-primary/15 bg-muted/40 p-6 text-center font-mono-code text-xs text-muted-foreground">
+        Rubric scoring needs Log2 fold-change and FDR (or p-value) columns — none detected in your data.
+      </div>
+    );
+  }
 
   return (
     <div className="relative h-80">

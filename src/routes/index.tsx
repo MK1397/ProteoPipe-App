@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ParticleCanvas } from "@/components/proteopipe/ParticleCanvas";
 import { UploadView, exceedsUploadLimit, type PipelineHudState } from "@/components/proteopipe/UploadView";
 import { Dashboard } from "@/components/proteopipe/Dashboard";
-import { pipelineStages } from "@/lib/proteopipe/data";
+import { parseDataset, buildDemoDataset, type ParsedDataset } from "@/lib/proteopipe/ingest";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -12,13 +12,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Ingest proteomic archives and raw CPTAC LFQ matrices, harmonize multi-omics evidence, and score colorectal cancer biomarker candidates with rubric analytics, 3D molecular views and a 12-sheet Excel export.",
+          "Upload proteomic archives and raw CPTAC LFQ matrices; ProteoPipe parses your actual files in the browser, harmonizes evidence, scores biomarker candidates and exports the master Excel workbook.",
       },
       { property: "og:title", content: "ProteoPipe by Mk tech | Next-Gen Protein Analysis Engine" },
       {
         property: "og:description",
         content:
-          "Next-generation proteome harmonization and rubric scoring: volcano analytics, AlphaFold 3D studio and an evidence matrix, all in the browser.",
+          "Real in-browser proteomics ingestion: every statistic, chart and score is computed from the data file you upload.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -27,52 +27,65 @@ export const Route = createFileRoute("/")({
   component: ProteoPipeApp,
 });
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 function ProteoPipeApp() {
   const [phase, setPhase] = useState<"upload" | "dashboard">("upload");
+  const [dataset, setDataset] = useState<ParsedDataset | null>(null);
   const [hud, setHud] = useState<PipelineHudState>({
     visible: false,
-    stage: "Stage 1/5: Extracting Archive Manifest...",
+    stage: "Stage 1/4: Reading & unpacking archive...",
     pct: 0,
     logs: [],
   });
 
-  const runPipeline = useCallback(async (fileName: string, fileSize: number, fileBlob: File | null) => {
-    if (exceedsUploadLimit(fileSize)) {
+  const runRealPipeline = useCallback(async (file: File) => {
+    if (exceedsUploadLimit(file.size)) {
       alert(
-        `Archive exceeds maximum allowable ceiling of 300 MB (${(fileSize / (1024 * 1024)).toFixed(1)} MB).`,
+        `Archive exceeds maximum allowable ceiling of 300 MB (${(file.size / (1024 * 1024)).toFixed(1)} MB).`,
       );
       return;
     }
 
     setHud({
       visible: true,
-      stage: "Stage 1/5: Extracting Archive Manifest...",
+      stage: "Stage 1/4: Reading & unpacking archive...",
       pct: 0,
-      logs: [`Ingesting archive: ${fileName} (${(fileSize / (1024 * 1024)).toFixed(2)} MB)...`],
+      logs: [`Ingesting archive: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)...`],
     });
 
-    for (const stage of pipelineStages) {
-      setHud((prev) => ({ ...prev, stage: stage.label, pct: stage.pct }));
-      await sleep(stage.delay);
-      const lines = await stage.logs(fileName, fileBlob);
-      setHud((prev) => ({ ...prev, logs: [...prev.logs, ...lines] }));
+    const result = await parseDataset(file, (update) =>
+      setHud((prev) => ({
+        ...prev,
+        ...(update.stage ? { stage: update.stage } : {}),
+        ...(update.pct !== undefined ? { pct: update.pct } : {}),
+        ...(update.logs ? { logs: [...prev.logs, ...update.logs] } : {}),
+      })),
+    );
+
+    if (!result.ok) {
+      setHud((prev) => ({
+        ...prev,
+        stage: "Pipeline halted: ingestion error",
+        logs: [...prev.logs, `ERROR: ${result.error}`],
+      }));
+      return;
     }
 
-    await sleep(700);
+    setDataset(result.dataset);
     setPhase("dashboard");
   }, []);
 
-  const handleFile = useCallback(
-    (file: File) => void runPipeline(file.name, file.size, file),
-    [runPipeline],
-  );
-
-  const handleDemo = useCallback(
-    () => void runPipeline("CRC_Cohort_Proteomics_Master.zip", 148 * 1024 * 1024, null),
-    [runPipeline],
-  );
+  const runDemoPipeline = useCallback(() => {
+    setHud({
+      visible: true,
+      stage: "Stage 1/4: Reading & unpacking archive...",
+      pct: 40,
+      logs: ["Loading built-in CRC sample cohort (demonstration data, not your file)..."],
+    });
+    setTimeout(() => {
+      setDataset(buildDemoDataset());
+      setPhase("dashboard");
+    }, 500);
+  }, []);
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -106,6 +119,18 @@ function ProteoPipeApp() {
         </div>
 
         <div className="flex items-center space-x-4">
+          {phase === "dashboard" && dataset && (
+            <button
+              type="button"
+              onClick={() => {
+                setPhase("upload");
+                setHud((prev) => ({ ...prev, visible: false, pct: 0, logs: [] }));
+              }}
+              className="rounded-lg border border-primary/30 bg-secondary px-4 py-2 font-mono-code text-xs text-primary transition hover:bg-primary/20 hover:text-white"
+            >
+              ← Ingest another archive
+            </button>
+          )}
           <div className="hidden items-center space-x-2 rounded-full border border-primary/25 bg-secondary/90 px-3 py-1.5 font-mono-code text-xs sm:flex">
             <span className="h-2 w-2 animate-ping rounded-full bg-primary" />
             <span className="text-accent-foreground/70">
@@ -116,9 +141,9 @@ function ProteoPipeApp() {
       </header>
 
       {phase === "upload" ? (
-        <UploadView hud={hud} onFileSelected={handleFile} onDemoSelected={handleDemo} />
+        <UploadView hud={hud} onFileSelected={(file) => void runRealPipeline(file)} onDemoSelected={runDemoPipeline} />
       ) : (
-        <Dashboard />
+        dataset && <Dashboard dataset={dataset} />
       )}
     </div>
   );
