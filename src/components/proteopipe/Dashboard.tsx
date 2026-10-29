@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { VolcanoChart } from "./VolcanoChart";
 import { RankingChart } from "./RankingChart";
 import { EvidenceMatrix } from "./EvidenceMatrix";
@@ -20,6 +21,7 @@ interface DashboardProps {
 }
 
 export function Dashboard({ dataset }: DashboardProps) {
+  const [tab, setTab] = useState<TabKey>("analytics");
   const isDemo = dataset.source === "demo";
 
   const stats = [

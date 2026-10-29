@@ -10,43 +10,49 @@ import {
   Legend,
   type ChartConfiguration,
 } from "chart.js";
-import { candidates } from "@/lib/proteopipe/data";
+import type { EvidenceRow } from "@/lib/proteopipe/ingest";
 
 Chart.register(ScatterController, LineElement, PointElement, LinearScale, Title, Tooltip, Legend);
 
-export function VolcanoChart() {
+interface VolcanoChartProps {
+  rows: EvidenceRow[];
+  hasFoldChange: boolean;
+  hasFdr: boolean;
+}
+
+export function VolcanoChart({ rows, hasFoldChange, hasFdr }: VolcanoChartProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const chartRef = useRef<Chart<"scatter"> | null>(null);
 
-  const sigPoints = useMemo(
-    () =>
-      candidates.map((c) => ({
-        x: c.log2fc,
-        y: -Math.log10(parseFloat(c.fdr)),
-        gene: c.gene,
-      })),
-    [],
+  const usable = useMemo(
+    () => rows.filter((r) => r.log2fc !== null && r.fdr !== null),
+    [rows],
   );
 
-  const bgPoints = useMemo(
-    () =>
-      Array.from({ length: 180 }, (_, i) => ({
-        x: (Math.random() - 0.25) * 8,
-        y: Math.random() * 10,
-        gene: `PROTEIN_${i}`,
-      })),
-    [],
-  );
+  const { sigPoints, bgPoints } = useMemo(() => {
+    const sorted = [...usable].sort((a, b) => (a.fdr ?? 1) - (b.fdr ?? 1));
+    const sig = sorted
+      .filter((r) => (r.fdr ?? 1) < 0.01)
+      .slice(0, 300)
+      .map((r) => ({ x: r.log2fc as number, y: -Math.log10(r.fdr as number), gene: r.gene }));
+    const sigIds = new Set(sig.map((p) => p.gene));
+    const bg = usable
+      .filter((r) => (r.fdr ?? 1) >= 0.01 && !sigIds.has(r.gene))
+      .slice(0, 400)
+      .map((r) => ({ x: r.log2fc as number, y: -Math.log10(r.fdr as number), gene: r.gene }));
+    return { sigPoints: sig, bgPoints: bg };
+  }, [usable]);
 
   useEffect(() => {
     const node = canvasRef.current;
-    if (!node) return;
+    if (!node || !hasFoldChange || !hasFdr) return;
 
     const config: ChartConfiguration<"scatter"> = {
       type: "scatter",
       data: {
         datasets: [
           {
-            label: "Significant Biomarkers",
+            label: "Significant (FDR < 0.01)",
             data: sigPoints,
             backgroundColor: "#FFB085",
             borderColor: "#FF7B54",
@@ -54,7 +60,7 @@ export function VolcanoChart() {
             pointHoverRadius: 9,
           },
           {
-            label: "Non-significant",
+            label: "Not significant",
             data: bgPoints,
             backgroundColor: "rgba(255, 255, 255, 0.15)",
             pointRadius: 3,
@@ -79,7 +85,7 @@ export function VolcanoChart() {
         },
         scales: {
           x: {
-            title: { display: true, text: "Log2 Fold Change (Tumor vs Normal)", color: "#D8B4A6" },
+            title: { display: true, text: "Log2 Fold Change", color: "#D8B4A6" },
             grid: { color: "rgba(255, 176, 133, 0.08)" },
             ticks: { color: "#9B9EAB" },
           },
@@ -93,8 +99,22 @@ export function VolcanoChart() {
     };
 
     const chart = new Chart(node, config);
-    return () => chart.destroy();
-  }, [sigPoints, bgPoints]);
+    chartRef.current = chart;
+    return () => {
+      chart.destroy();
+      chartRef.current = null;
+    };
+  }, [sigPoints, bgPoints, hasFoldChange, hasFdr]);
+
+  if (!hasFoldChange || !hasFdr) {
+    return (
+      <div className="flex h-80 items-center justify-center rounded-xl border border-primary/15 bg-muted/40 p-6 text-center font-mono-code text-xs text-muted-foreground">
+        Volcano plot needs numeric Log2 fold-change and FDR (or p-value) columns.
+        <br />
+        Your file did not contain both — the evidence matrix below still holds every row.
+      </div>
+    );
+  }
 
   return (
     <div className="relative h-80">
