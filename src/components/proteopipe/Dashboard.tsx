@@ -107,7 +107,7 @@ export function Dashboard({ dataset }: DashboardProps) {
 
         <button
           type="button"
-          onClick={() => void exportMasterExcel(dataset)}
+          onClick={() => void exportMasterExcel()}
           className="flex items-center space-x-2 rounded-xl bg-gradient-to-r from-[oklch(0.72_0.14_43)] via-[oklch(0.77_0.11_48)] to-primary px-6 py-2.5 text-xs font-bold text-primary-foreground shadow-xl shadow-primary/20 transition hover:scale-[1.02] active:scale-[0.98]"
         >
           <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.2">
@@ -150,7 +150,7 @@ export function Dashboard({ dataset }: DashboardProps) {
 
       {tab === "structure" && <ProteinStudio />}
 
-      {tab === "matrix" && <EvidenceMatrix rows={dataset.rows} notes={dataset.notes} />}
+      {tab === "matrix" && <EvidenceMatrix />}
 
       <p className="pb-4 text-center font-mono-code text-[11px] text-muted-foreground">
         ProteoPipe v2.4 Pro • {dataset.rows.length.toLocaleString()} evidence rows analyzed • BioGraph AI Engine: SYNCHRONIZED
