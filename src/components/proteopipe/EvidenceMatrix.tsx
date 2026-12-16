@@ -1,26 +1,35 @@
 import { useMemo, useState } from "react";
-import { candidates } from "@/lib/proteopipe/data";
+import type { EvidenceRow } from "@/lib/proteopipe/ingest";
 
-export function EvidenceMatrix() {
+const formatFdr = (n: number) => (n < 0.001 ? n.toExponential(2) : n.toPrecision(3));
+
+interface EvidenceMatrixProps {
+  rows: EvidenceRow[];
+}
+
+export function EvidenceMatrix({ rows }: EvidenceMatrixProps) {
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
-    return candidates.filter(
-      (c) =>
-        c.gene.toLowerCase().includes(q) ||
-        c.uniprot.toLowerCase().includes(q) ||
-        c.score.toString().includes(q),
+    if (!q) return rows;
+    return rows.filter(
+      (r) =>
+        r.gene.toLowerCase().includes(q) ||
+        r.uniprot.toLowerCase().includes(q) ||
+        r.decision.toLowerCase().includes(q) ||
+        r.sourceFile.toLowerCase().includes(q) ||
+        (r.score !== null && r.score.toString().includes(q)),
     );
-  }, [query]);
+  }, [rows, query]);
 
   return (
     <div className="glass-card space-y-4 rounded-3xl p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h3 className="font-title text-lg font-bold text-white">Sheet 05: Scoring Partial Evidence Matrix</h3>
+          <h3 className="font-title text-lg font-bold text-white">Scoring Evidence Matrix</h3>
           <p className="text-xs text-muted-foreground">
-            Extracted candidate targets filtered by differential abundance and extracellular vesicle evidence
+            {rows.length.toLocaleString()} extracted rows — filtered by gene, UniProt, score or source
           </p>
         </div>
         <input
@@ -38,31 +47,53 @@ export function EvidenceMatrix() {
             <tr>
               <th className="p-4">Gene Symbol</th>
               <th className="p-4">UniProt ID</th>
-              <th className="p-4">Study Count</th>
               <th className="p-4">Median Log2FC</th>
               <th className="p-4">Lowest FDR</th>
               <th className="p-4">EV Presence</th>
               <th className="p-4">Rubric Score</th>
               <th className="p-4">Clinical Decision</th>
+              <th className="p-4">Source</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-primary/8 bg-[oklch(0.13_0.008_285)]">
-            {filtered.map((item) => (
-              <tr key={item.uniprot} className="transition hover:bg-secondary/60">
+            {filtered.slice(0, 500).map((item) => (
+              <tr key={item.id} className="transition hover:bg-secondary/60">
                 <td className="p-4 font-bold text-primary">{item.gene}</td>
-                <td className="p-4 font-mono-code text-white">{item.uniprot}</td>
-                <td className="p-4">{item.count} studies</td>
-                <td className="p-4 font-semibold text-white">+{item.log2fc.toFixed(2)}</td>
-                <td className="p-4 font-mono-code text-muted-foreground">{item.fdr}</td>
+                <td className="p-4 font-mono-code text-white">{item.uniprot || "—"}</td>
+                <td className="p-4 font-semibold text-white">
+                  {item.log2fc === null ? "—" : `${item.log2fc >= 0 ? "+" : ""}${item.log2fc.toFixed(2)}`}
+                </td>
+                <td className="p-4 font-mono-code text-muted-foreground">
+                  {item.fdr === null ? "—" : formatFdr(item.fdr)}
+                </td>
                 <td className="p-4">
-                  <span className="rounded-full border border-success/60 bg-success/10 px-2.5 py-1 font-mono-code text-[10px] text-success">
-                    {item.ev}
-                  </span>
+                  {item.ev === null ? (
+                    <span className="font-mono-code text-[10px] text-muted-foreground">not reported</span>
+                  ) : (
+                    <span
+                      className={`rounded-full border px-2.5 py-1 font-mono-code text-[10px] ${
+                        item.ev
+                          ? "border-success/60 bg-success/10 text-success"
+                          : "border-muted-foreground/40 bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {item.ev ? "Present" : "Absent"}
+                    </span>
+                  )}
                 </td>
                 <td className="p-4 text-sm font-bold text-white">
-                  <span className="text-primary">{item.score}</span> / 10
+                  {item.score === null ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <>
+                      <span className="text-primary">{item.score}</span> / 10
+                    </>
+                  )}
                 </td>
                 <td className="max-w-xs truncate p-4 text-accent italic">{item.decision}</td>
+                <td className="max-w-[10rem] truncate p-4 font-mono-code text-[10px] text-muted-foreground">
+                  {item.sourceFile}
+                </td>
               </tr>
             ))}
             {filtered.length === 0 && (
@@ -75,6 +106,12 @@ export function EvidenceMatrix() {
           </tbody>
         </table>
       </div>
+
+      {filtered.length > 500 && (
+        <p className="font-mono-code text-[11px] text-muted-foreground">
+          Showing first 500 of {filtered.length.toLocaleString()} matching rows — refine the search to narrow down.
+        </p>
+      )}
     </div>
   );
 }

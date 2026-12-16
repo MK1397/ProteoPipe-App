@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { candidates, findCandidate, fallbackPdbData, alphaFoldPdbUrl } from "@/lib/proteopipe/data";
+import type { EvidenceRow } from "@/lib/proteopipe/ingest";
 
 // 3Dmol.js is loaded at runtime from CDN (browser-only, WebGL).
 declare global {
@@ -29,8 +30,36 @@ const STYLE_OPTIONS = [
   { value: "stick", label: "Glowing Sticks" },
 ];
 
-export function ProteinStudio() {
-  const [uniprotId, setUniprotId] = useState(findCandidate("").uniprot);
+export interface StudioProtein {
+  gene: string;
+  uniprot: string;
+  desc: string;
+  log2fc: number | null;
+  fdr: number | null;
+  ev: boolean | null;
+  score: number | null;
+}
+
+interface ProteinStudioProps {
+  proteins: StudioProtein[];
+}
+
+const formatFdr = (n: number) => (n < 0.001 ? n.toExponential(2) : n.toPrecision(3));
+
+// Any structure the viewer can render even when AlphaFold is unreachable.
+const FALLBACK_LABEL: StudioProtein = {
+  gene: "Custom / Offline",
+  uniprot: "",
+  desc: "AlphaFold coordinates unavailable — displaying offline fallback helix.",
+  log2fc: null,
+  fdr: null,
+  ev: null,
+  score: null,
+};
+
+export function ProteinStudio({ proteins }: ProteinStudioProps) {
+  const [uniprotId, setUniprotId] = useState(proteins[0]?.uniprot ?? "");
+  const [customId, setCustomId] = useState("");
   const [style, setStyle] = useState("cartoon");
   const [spin, setSpin] = useState(true);
   const [status, setStatus] = useState<"loading" | "ready" | "fallback">("loading");
@@ -42,6 +71,11 @@ export function ProteinStudio() {
   const spinRef = useRef(spin);
   styleRef.current = style;
   spinRef.current = spin;
+
+  // The proteins prop changes when a new dataset is parsed.
+  useEffect(() => {
+    setUniprotId(proteins[0]?.uniprot ?? "");
+  }, [proteins]);
 
   const applyStyle = () => {
     const molViewer = viewerRef.current;
@@ -72,7 +106,30 @@ export function ProteinStudio() {
     if (spinRef.current) molViewer.spin("y", 0.8);
   };
 
-  // Load the 3Dmol engine, then the initially selected protein.
+  const loadProtein = async (targetId: string) => {
+    setUniprotId(targetId);
+    setStatus("loading");
+
+    if (!viewerRef.current && containerRef.current && window.$3Dmol) {
+      viewerRef.current = window.$3Dmol.createViewer(containerRef.current, {
+        backgroundColor: "#030305",
+      });
+    }
+    if (!viewerRef.current) return;
+
+    try {
+      const res = await fetch(alphaFoldPdbUrl(targetId));
+      if (!res.ok) throw new Error("AlphaFold fetch failed");
+      const pdbData = await res.text();
+      renderStructure(pdbData);
+      setStatus("ready");
+    } catch {
+      renderStructure(fallbackPdbData);
+      setStatus("fallback");
+    }
+  };
+
+  // Load the 3Dmol engine once, then the initially selected protein.
   useEffect(() => {
     let cancelled = false;
     loadThreeDMol()
@@ -92,37 +149,45 @@ export function ProteinStudio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadProtein = async (targetId: string) => {
-    const match = findCandidate(targetId);
-    setUniprotId(match.uniprot);
-    setStatus("loading");
-
-    if (!viewerRef.current && containerRef.current && window.$3Dmol) {
-      viewerRef.current = window.$3Dmol.createViewer(containerRef.current, {
-        backgroundColor: "#030305",
-      });
-    }
-    if (!viewerRef.current) return;
-
-    try {
-      const res = await fetch(alphaFoldPdbUrl(match.uniprot));
-      if (!res.ok) throw new Error("AlphaFold fetch failed");
-      const pdbData = await res.text();
-      renderStructure(pdbData);
-      setStatus("ready");
-    } catch {
-      renderStructure(fallbackPdbData);
-      setStatus("fallback");
-    }
-  };
-
   const toggleSpin = () => {
     const next = !spin;
     setSpin(next);
     if (viewerRef.current) viewerRef.current.spin(next ? "y" : false, 0.8);
   };
 
-  const match = findCandidate(uniprotId);
+  const submitCustom = () => {
+    const id = customId.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(id)) return;
+    setCustomId("");
+    void loadProtein(id);
+  };
+
+  const match = useMemo<StudioProtein>(() => {
+    if (!uniprotId) return FALLBACK_LABEL;
+    const fromDataset = proteins.find((p) => p.uniprot === uniprotId);
+    if (fromDataset) return fromDataset;
+    const fromDemo = candidates.find((c) => c.uniprot === uniprotId);
+    if (fromDemo) {
+      return {
+        gene: fromDemo.gene,
+        uniprot: fromDemo.uniprot,
+        desc: fromDemo.desc,
+        log2fc: fromDemo.log2fc,
+        fdr: Number(fromDemo.fdr),
+        ev: fromDemo.ev === "True",
+        score: fromDemo.score,
+      };
+    }
+    return {
+      gene: "Custom target",
+      uniprot: uniprotId,
+      desc: "Structure fetched from the AlphaFold Protein Structure Database.",
+      log2fc: null,
+      fdr: null,
+      ev: null,
+      score: null,
+    };
+  }, [proteins, uniprotId]);
 
   return (
     <div className="glass-card space-y-4 rounded-3xl p-6">
@@ -135,23 +200,23 @@ export function ProteinStudio() {
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
             <label className="font-mono-code text-xs text-accent">Target:</label>
             <select
               value={uniprotId}
-              onChange={(e) => loadProtein(e.target.value)}
-              className="rounded-lg border border-input bg-secondary px-3 py-1.5 text-xs font-semibold text-primary outline-none transition focus:border-primary"
+              onChange={(e) => void loadProtein(e.target.value)}
+              className="max-w-56 rounded-lg border border-input bg-secondary px-3 py-1.5 text-xs font-semibold text-primary outline-none transition focus:border-primary"
             >
-              {candidates.slice(0, 5).map((c) => (
-                <option key={c.uniprot} value={c.uniprot}>
-                  {c.gene} (Score: {c.score}/10)
+              {proteins.map((p) => (
+                <option key={p.uniprot} value={p.uniprot}>
+                  {p.gene} (UniProt: {p.uniprot || "n/a"})
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2">
             <label className="font-mono-code text-xs text-accent">Render:</label>
             <select
               value={style}
@@ -179,6 +244,28 @@ export function ProteinStudio() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="font-mono-code text-xs text-accent">Any UniProt ID:</label>
+        <input
+          type="text"
+          value={customId}
+          onChange={(e) => setCustomId(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") submitCustom();
+          }}
+          placeholder="e.g. P06731"
+          className="w-40 rounded-lg border border-input bg-secondary px-3 py-1.5 font-mono-code text-xs text-white outline-none transition focus:border-primary"
+        />
+        <button
+          type="button"
+          onClick={submitCustom}
+          disabled={!/^[A-Z0-9]{4,12}$/.test(customId.trim().toUpperCase())}
+          className="rounded-lg bg-primary px-4 py-1.5 font-mono-code text-xs font-semibold text-primary-foreground transition enabled:hover:brightness-110 disabled:opacity-40"
+        >
+          Load Structure
+        </button>
+      </div>
+
       <div className="relative h-[520px] w-full overflow-hidden rounded-2xl border border-primary/20 bg-[oklch(0.11_0.005_285)]">
         <div ref={containerRef} className="h-full w-full" />
 
@@ -190,21 +277,36 @@ export function ProteinStudio() {
         )}
 
         <div className="glass-card pointer-events-none absolute bottom-4 left-4 max-w-sm space-y-2 rounded-xl border border-primary/30 p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <span className="font-title text-lg font-bold text-primary">{match.gene}</span>
-            <span className="rounded bg-black/50 px-2 py-0.5 font-mono-code text-xs text-white">{match.uniprot}</span>
+            {match.uniprot && (
+              <span className="rounded bg-black/50 px-2 py-0.5 font-mono-code text-xs text-white">{match.uniprot}</span>
+            )}
           </div>
           <p className="text-xs text-accent-foreground/80">{match.desc}</p>
           <div className="flex items-center space-x-3 font-mono-code text-[11px] text-primary">
-            <span>
-              Log2FC: <strong className="text-white">+{match.log2fc.toFixed(2)}</strong>
-            </span>
-            <span>
-              EV Cargo: <strong className="text-success">Validated</strong>
-            </span>
-            <span>
-              Rubric: <strong className="text-white">{match.score}/10</strong>
-            </span>
+            {match.log2fc !== null && (
+              <span>
+                Log2FC: <strong className="text-white">{match.log2fc >= 0 ? "+" : ""}{match.log2fc.toFixed(2)}</strong>
+              </span>
+            )}
+            {match.fdr !== null && (
+              <span>
+                FDR: <strong className="text-white">{formatFdr(match.fdr)}</strong>
+              </span>
+            )}
+            {match.ev !== null && (
+              <span>
+                EV Cargo: <strong className={match.ev ? "text-success" : "text-muted-foreground"}>
+                  {match.ev ? "Validated" : "Not reported"}
+                </strong>
+              </span>
+            )}
+            {match.score !== null && (
+              <span>
+                Rubric: <strong className="text-white">{match.score}/10</strong>
+              </span>
+            )}
           </div>
         </div>
       </div>

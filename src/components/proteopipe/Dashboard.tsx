@@ -1,17 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { VolcanoChart } from "./VolcanoChart";
 import { RankingChart } from "./RankingChart";
 import { EvidenceMatrix } from "./EvidenceMatrix";
 import { ProteinStudio } from "./ProteinStudio";
+import { AiFindings } from "./AiFindings";
 import { exportMasterExcel } from "@/lib/proteopipe/excel";
-import type { ParsedDataset } from "@/lib/proteopipe/ingest";
+import { prepareInterpretationInput } from "@/lib/proteopipe/interpretation";
+import type { ParsedDataset, EvidenceRow } from "@/lib/proteopipe/ingest";
 
-type TabKey = "analytics" | "structure" | "matrix";
+type TabKey = "analytics" | "structure" | "matrix" | "ai";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "analytics", label: "Visual Analytics & Volcano" },
   { key: "structure", label: "3D Protein Molecular Studio" },
   { key: "matrix", label: "Scoring Evidence Matrix" },
+  { key: "ai", label: "AI Biomarker Interpretation" },
 ];
 
 const formatFdr = (n: number) => (n < 0.001 ? n.toExponential(2) : n.toPrecision(3));
@@ -22,7 +25,34 @@ interface DashboardProps {
 
 export function Dashboard({ dataset }: DashboardProps) {
   const [tab, setTab] = useState<TabKey>("analytics");
+  const [exporting, setExporting] = useState(false);
   const isDemo = dataset.source === "demo";
+
+  // Top proteins for the 3D studio: scored/named rows from the dataset, ranked by
+  // significance then fold change; falls back to the demo cohort for sample data.
+  const studioProteins = useMemo<EvidenceRow[]>(() => {
+    if (isDemo) return dataset.rows;
+    const named = dataset.rows.filter((r) => r.gene || r.uniprot);
+    const pool = named.length > 0 ? named : dataset.rows;
+    return [...pool]
+      .sort(
+        (a, b) =>
+          (a.fdr ?? Number.POSITIVE_INFINITY) - (b.fdr ?? Number.POSITIVE_INFINITY) ||
+          Math.abs(b.log2fc ?? 0) - Math.abs(a.log2fc ?? 0),
+      )
+      .slice(0, 50);
+  }, [dataset, isDemo]);
+
+  const interpretationPrepared = useMemo(() => prepareInterpretationInput(dataset), [dataset]);
+
+  const runExport = async () => {
+    setExporting(true);
+    try {
+      await exportMasterExcel(dataset);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const stats = [
     {
@@ -107,13 +137,14 @@ export function Dashboard({ dataset }: DashboardProps) {
 
         <button
           type="button"
-          onClick={() => void exportMasterExcel()}
-          className="flex items-center space-x-2 rounded-xl bg-gradient-to-r from-[oklch(0.72_0.14_43)] via-[oklch(0.77_0.11_48)] to-primary px-6 py-2.5 text-xs font-bold text-primary-foreground shadow-xl shadow-primary/20 transition hover:scale-[1.02] active:scale-[0.98]"
+          onClick={() => void runExport()}
+          disabled={exporting}
+          className="flex items-center space-x-2 rounded-xl bg-gradient-to-r from-[oklch(0.72_0.14_43)] via-[oklch(0.77_0.11_48)] to-primary px-6 py-2.5 text-xs font-bold text-primary-foreground shadow-xl shadow-primary/20 transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
         >
           <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
           </svg>
-          <span>Download Master Excel (.xlsx) [5 Sheets]</span>
+          <span>{exporting ? "Building workbook..." : "Download Master Excel (.xlsx) [5 Sheets]"}</span>
         </button>
       </div>
 
@@ -148,9 +179,29 @@ export function Dashboard({ dataset }: DashboardProps) {
         </div>
       )}
 
-      {tab === "structure" && <ProteinStudio />}
+      {tab === "structure" && (
+        <ProteinStudio
+          proteins={studioProteins.map((r) => ({
+            gene: r.gene,
+            uniprot: r.uniprot,
+            desc: r.desc || r.decision,
+            log2fc: r.log2fc,
+            fdr: r.fdr,
+            ev: r.ev,
+            score: r.score,
+          }))}
+        />
+      )}
 
-      {tab === "matrix" && <EvidenceMatrix />}
+      {tab === "matrix" && <EvidenceMatrix rows={dataset.rows} />}
+
+      {tab === "ai" && (
+        <AiFindings
+          datasetName={dataset.fileName}
+          prepared={interpretationPrepared.ok ? { input: interpretationPrepared.input, evidenceRows: interpretationPrepared.evidenceRows } : { reason: interpretationPrepared.reason }}
+          isDemo={isDemo}
+        />
+      )}
 
       <p className="pb-4 text-center font-mono-code text-[11px] text-muted-foreground">
         ProteoPipe v2.4 Pro • {dataset.rows.length.toLocaleString()} evidence rows analyzed • BioGraph AI Engine: SYNCHRONIZED
